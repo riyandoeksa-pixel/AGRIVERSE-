@@ -1,0 +1,9 @@
+{
+  "name": "AgriVerse",
+  "description": "A comprehensive agricultural ecosystem featuring precision IoT monitoring, AI-powered pest identification, a collaborative social space for farmers, and an integrated marketplace.",
+  "requestFramePermissions": [
+    "camera",
+    "geolocation"
+  ],
+  "majorCapabilities": []
+}

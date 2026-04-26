@@ -1,0 +1,90 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,700;1,400;1,700&family=Manrope:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700;800;900&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Outfit", sans-serif;
+  --font-serif: "Playfair Display", serif;
+  --font-manrope: "Manrope", sans-serif;
+  --font-space: "Space Grotesk", sans-serif;
+  
+  --font-h1: "Space Grotesk", sans-serif;
+  --font-h2: "Space Grotesk", sans-serif;
+  --font-h3: "Space Grotesk", sans-serif;
+  --font-body-lg: "Manrope", sans-serif;
+  --font-body-md: "Manrope", sans-serif;
+  --font-body-sm: "Manrope", sans-serif;
+  --font-label-caps: "Manrope", sans-serif;
+
+  --color-agri-green: #2d4c20;
+  --color-agri-dark: #1c1c1c;
+  --color-agri-accent: #a3e635;
+  --color-stone-bg: #f4f2ee;
+
+  /* Brand Colors from Splash Screen */
+  --color-primary: #0f5238;
+  --color-primary-container: #2d6a4f;
+  --color-on-primary: #ffffff;
+  --color-secondary: #7d562d;
+  --color-secondary-container: #ffca98;
+  --color-on-secondary: #ffffff;
+  --color-tertiary: #464a30;
+  --color-tertiary-container: #5d6246;
+  --color-on-tertiary: #ffffff;
+  --color-surface: #f8f9fa;
+  --color-surface-variant: #e1e3e4;
+  --color-on-surface: #191c1d;
+  --color-on-surface-variant: #404943;
+  --color-outline: #707973;
+  --color-outline-variant: #bfc9c1;
+  --color-surface-container-low: #f3f4f5;
+  --color-surface-container: #edeeef;
+  --color-surface-container-high: #e7e8e9;
+  --color-surface-container-highest: #e1e3e4;
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-bright: #f8f9fa;
+  --color-surface-dim: #d9dadb;
+  --color-error: #ba1a1a;
+  --color-on-error: #ffffff;
+
+  /* Animations */
+  @keyframes fade-in-up {
+    from {
+      opacity: 0;
+      transform: translateY(20px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  --animate-fade-in-up: fade-in-up 0.8s ease-out forwards;
+}
+
+@layer base {
+  body {
+    @apply font-sans bg-surface text-on-surface antialiased;
+  }
+}
+
+.glass {
+  @apply backdrop-blur-md bg-white/80 border border-surface-variant;
+}
+
+.glass-panel {
+  @apply bg-white/90 backdrop-blur-md shadow-[0_10px_30px_rgba(15,82,56,0.05)];
+}
+
+.agri-card {
+  @apply rounded-[32px] bg-white p-6 shadow-sm border border-surface-variant/50;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+

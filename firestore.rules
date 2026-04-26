@@ -1,0 +1,100 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidFeedback(data) {
+      return data.keys().hasAll(['query', 'response', 'feedback', 'timestamp']) &&
+             data.keys().size() <= 5 &&
+             data.query is string && data.query.size() <= 1000 &&
+             data.response is string && data.response.size() <= 4000 &&
+             data.feedback in ['helpful', 'not-helpful'] &&
+             data.timestamp == request.time;
+    }
+
+    match /feedback/{feedbackId} {
+      allow create: if isValidFeedback(request.resource.data);
+      allow read, update, delete: if false; 
+    }
+
+    function isValidReminder(data) {
+      return data.keys().hasAll(['taskId', 'taskTitle', 'time', 'status', 'createdAt']) &&
+             data.taskId is string && data.taskId.size() <= 128 &&
+             data.taskTitle is string && data.taskTitle.size() <= 256 &&
+             data.time is string &&
+             data.status in ['active', 'triggered'] &&
+             data.createdAt == request.time;
+    }
+
+    match /reminders/{reminderId} {
+      allow read, create, delete: if true; // In a real app we'd check request.auth.uid
+      allow update: if true;
+    }
+
+    function isValidProfile(data) {
+      return data.keys().hasAll(['name', 'userId', 'privacy']) &&
+             data.name is string && data.name.size() <= 100 &&
+             data.userId is string &&
+             data.privacy in ['public', 'private'] &&
+             (!('farmLocation' in data) || data.farmLocation is string) &&
+             (!('profilePicture' in data) || data.profilePicture is string) &&
+             (!('nationality' in data) || data.nationality is string) &&
+             (!('farmSize' in data) || data.farmSize is string) &&
+             (!('expertise' in data) || data.expertise is list);
+    }
+
+    match /profiles/{userId} {
+      allow read: if true;
+      allow create, update: if isValidProfile(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /test/connection {
+      allow read: if true;
+    }
+
+    function isValidChat(data) {
+      return data.keys().hasAll(['query', 'response', 'timestamp', 'userId']) &&
+             data.query is string && data.query.size() <= 2000 &&
+             data.response is string && data.response.size() <= 5000 &&
+             data.userId is string &&
+             data.timestamp == request.time;
+    }
+
+    match /chats/{chatId} {
+      allow read: if true;
+      allow create: if isValidChat(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    function isValidRotation(data) {
+      return data.keys().hasAll(['currentCrops', 'schedule', 'timestamp', 'userId']) &&
+             data.currentCrops is list &&
+             data.schedule is string && data.schedule.size() <= 6000 &&
+             data.userId is string &&
+             data.timestamp == request.time;
+    }
+
+    match /rotations/{rotationId} {
+      allow read: if true;
+      allow create: if isValidRotation(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    function isValidPrediction(data) {
+      return data.keys().hasAll(['cropType', 'prediction', 'timestamp', 'userId']) &&
+             data.cropType is string && data.cropType.size() <= 100 &&
+             data.prediction is string && data.prediction.size() <= 5000 &&
+             data.userId is string &&
+             data.timestamp == request.time;
+    }
+
+    match /predictions/{predictionId} {
+      allow read: if true;
+      allow create: if isValidPrediction(request.resource.data);
+      allow update, delete: if false;
+    }
+  }
+}

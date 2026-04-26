@@ -1,0 +1,134 @@
+{
+  "entities": {
+    "AIResponseFeedback": {
+      "title": "AI Response Feedback",
+      "description": "Feedback from users on Aurora AI's responses.",
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "The user's original query."
+        },
+        "response": {
+          "type": "string",
+          "description": "The AI's response."
+        },
+        "feedback": {
+          "type": "string",
+          "enum": ["helpful", "not-helpful"],
+          "description": "User's feedback choice."
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the feedback was given."
+        },
+        "userId": {
+          "type": "string",
+          "description": "The ID of the user giving feedback."
+        }
+      },
+      "required": ["query", "response", "feedback", "timestamp"]
+    },
+    "TaskReminder": {
+      "title": "Task Reminder",
+      "description": "A reminder for a specific task.",
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string" },
+        "taskTitle": { "type": "string" },
+        "time": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["active", "triggered"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["taskId", "taskTitle", "time", "status", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "A farmer's profile information.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "farmLocation": { "type": "string" },
+        "expertise": { "type": "array", "items": { "type": "string" } },
+        "profilePicture": { "type": "string" },
+        "nationality": { "type": "string" },
+        "privacy": { "type": "string", "enum": ["public", "private"] },
+        "farmSize": { "type": "string", "description": "Size of the farm (e.g., 10 Hectares)" },
+        "userId": { "type": "string" }
+      },
+      "required": ["name", "userId", "privacy"]
+    },
+    "ChatMessage": {
+      "title": "Chat Message",
+      "description": "Records of AI interactions.",
+      "type": "object",
+      "properties": {
+        "query": { "type": "string" },
+        "response": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "userId": { "type": "string" }
+      },
+      "required": ["query", "response", "timestamp", "userId"]
+    },
+    "RotationPlan": {
+      "title": "Crop Rotation Plan",
+      "description": "AI suggested crop rotation schedule.",
+      "type": "object",
+      "properties": {
+        "currentCrops": { "type": "array", "items": { "type": "string" } },
+        "soilType": { "type": "string" },
+        "schedule": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "userId": { "type": "string" }
+      },
+      "required": ["currentCrops", "schedule", "timestamp", "userId"]
+    },
+    "YieldPrediction": {
+      "title": "Crop Yield Prediction",
+      "description": "AI-powered crop yield forecast.",
+      "type": "object",
+      "properties": {
+        "cropType": { "type": "string" },
+        "metrics": {
+          "type": "object",
+          "properties": {
+            "soilPh": { "type": "number" },
+            "humidity": { "type": "number" },
+            "temperature": { "type": "number" }
+          }
+        },
+        "prediction": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "userId": { "type": "string" }
+      },
+      "required": ["cropType", "prediction", "timestamp", "userId"]
+    }
+  },
+  "firestore": {
+    "feedback": {
+      "schema": "AIResponseFeedback",
+      "description": "Collection of feedback for AI responses."
+    },
+    "reminders": {
+      "schema": "TaskReminder",
+      "description": "User set task reminders."
+    },
+    "profiles": {
+      "schema": "UserProfile",
+      "description": "User profile collection."
+    },
+    "chats": {
+      "schema": "ChatMessage",
+      "description": "Persistent AI chat history."
+    },
+    "rotations": {
+      "schema": "RotationPlan",
+      "description": "Stored crop rotation suggestions."
+    },
+    "predictions": {
+      "schema": "YieldPrediction",
+      "description": "History of AI-powered yield forecasts."
+    }
+  }
+}
