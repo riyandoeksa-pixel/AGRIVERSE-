@@ -42,6 +42,7 @@ service cloud.firestore {
              (!('profilePicture' in data) || data.profilePicture is string) &&
              (!('nationality' in data) || data.nationality is string) &&
              (!('farmSize' in data) || data.farmSize is string) &&
+             (!('preferredSectorId' in data) || data.preferredSectorId is string) &&
              (!('expertise' in data) || data.expertise is list);
     }
 
@@ -95,6 +96,68 @@ service cloud.firestore {
       allow read: if true;
       allow create: if isValidPrediction(request.resource.data);
       allow update, delete: if false;
+    }
+    function isValidTask(data) {
+      return data.keys().hasAll(['title', 'status', 'priority', 'dueDate', 'category', 'userId', 'createdAt']) &&
+             data.title is string && data.title.size() <= 200 &&
+             data.status in ['pending', 'in-progress', 'completed'] &&
+             data.priority in ['low', 'medium', 'high'] &&
+             data.dueDate is string &&
+             data.category in ['irrigation', 'pest', 'harvest', 'maintenance', 'other'] &&
+             data.userId is string &&
+             data.createdAt is timestamp &&
+             (!('reminderAt' in data) || data.reminderAt is timestamp);
+    }
+
+    match /tasks/{taskId} {
+      allow read, list: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null && 
+                      request.resource.data.userId == request.auth.uid &&
+                      isValidTask(request.resource.data);
+      allow update: if request.auth != null && 
+                      resource.data.userId == request.auth.uid &&
+                      request.resource.data.userId == request.auth.uid &&
+                      isValidTask(request.resource.data);
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
+
+    function isValidThreshold(data) {
+      return data.keys().hasAll(['sensorType', 'thresholdValue', 'condition', 'isEnabled', 'userId', 'createdAt']) &&
+             data.sensorType in ['moisture', 'temperature', 'humidity'] &&
+             (data.thresholdValue is number || data.thresholdValue is float || data.thresholdValue is int) &&
+             data.condition in ['above', 'below'] &&
+             data.isEnabled is bool &&
+             data.userId is string &&
+             data.createdAt is timestamp;
+    }
+
+    match /thresholds/{thresholdId} {
+      allow read, list: if request.auth != null && (resource == null || resource.data.userId == request.auth.uid);
+      allow create: if request.auth != null && 
+                      request.resource.data.userId == request.auth.uid &&
+                      isValidThreshold(request.resource.data);
+      allow update: if request.auth != null && 
+                      resource.data.userId == request.auth.uid &&
+                      request.resource.data.userId == request.auth.uid &&
+                      isValidThreshold(request.resource.data);
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
+
+    function isValidRotationPlan(data) {
+      return data.keys().hasAll(['userId', 'currentCrop', 'soilCondition', 'plan', 'createdAt']) &&
+             data.userId is string &&
+             data.currentCrop is string &&
+             data.soilCondition is string &&
+             data.plan is list &&
+             data.createdAt is timestamp;
+    }
+
+    match /rotationPlans/{planId} {
+      allow read, list: if request.auth != null && (resource == null || resource.data.userId == request.auth.uid);
+      allow create: if request.auth != null && 
+                      request.resource.data.userId == request.auth.uid &&
+                      isValidRotationPlan(request.resource.data);
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
     }
   }
 }

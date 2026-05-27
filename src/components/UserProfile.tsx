@@ -1,560 +1,322 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { Camera, MapPin, Award, Globe, Save, X, Maximize, Scissors } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import Cropper, { Area } from 'react-easy-crop';
+import React, { useState, useEffect } from 'react';
+import { 
+  User, 
+  MapPin, 
+  Layers, 
+  Sprout, 
+  Radio, 
+  ChevronRight, 
+  Bell, 
+  Globe, 
+  Moon, 
+  ShieldCheck, 
+  HelpCircle, 
+  LogOut,
+  Settings2,
+  Mail,
+  Loader2
+} from 'lucide-react';
+import { motion } from 'motion/react';
+import { useNotifications } from '../hooks/useNotifications';
+import { db, auth, handleFirestoreError, OperationType } from '../lib/firebase';
+import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
+import { SECTORS } from '../constants';
+import { UserProfileData } from '../types';
 
-// Helper to create crop image
-const createImage = (url: string): Promise<HTMLImageElement> =>
-  new Promise((resolve, reject) => {
-    const image = new Image();
-    image.addEventListener('load', () => resolve(image));
-    image.addEventListener('error', (error) => reject(error));
-    image.setAttribute('crossOrigin', 'anonymous');
-    image.src = url;
-  });
-
-async function getCroppedImg(imageSrc: string, pixelCrop: Area): Promise<string | null> {
-  const image = await createImage(imageSrc);
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d');
-
-  if (!ctx) return null;
-
-  canvas.width = pixelCrop.width;
-  canvas.height = pixelCrop.height;
-
-  ctx.drawImage(
-    image,
-    pixelCrop.x,
-    pixelCrop.y,
-    pixelCrop.width,
-    pixelCrop.height,
-    0,
-    0,
-    pixelCrop.width,
-    pixelCrop.height
-  );
-
-  return canvas.toDataURL('image/jpeg', 0.8);
+interface UserProfileProps {
+  onLogout: () => void;
 }
 
-interface UserProfile {
-  name: string;
-  farmLocation: string;
-  expertise: string[];
-  profilePicture: string;
-  nationality: string;
-  privacy: 'public' | 'private';
-  farmSize?: string;
-  userId: string;
-}
-
-const EXPERTISE_OPTIONS = [
-  'Hydroponics', 'Precision Irrigation', 'Soil Health', 'Drone Mapping', 
-  'Organic Pest Control', 'Supply Chain', 'Livestock', 'Greenhouse Mgmt'
-];
-
-export default function ProfileModal({ userId, onClose, readOnly = false }: { userId: string, onClose: () => void, readOnly?: boolean }) {
-  const [profile, setProfile] = useState<UserProfile>({
-    name: '',
-    farmLocation: '',
-    expertise: [],
-    profilePicture: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=200',
-    nationality: 'US',
-    privacy: 'public',
-    farmSize: '',
-    userId: userId
-  });
+export default function UserProfile({ onLogout }: UserProfileProps) {
+  const { permission, requestPermission } = useNotifications();
+  const [profile, setProfile] = useState<UserProfileData | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  
-  // Cropper states
-  const [imageToCrop, setImageToCrop] = useState<string | null>(null);
-  const [crop, setCrop] = useState({ x: 0, y: 0 });
-  const [zoom, setZoom] = useState(1);
-  const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null);
-
-  const fileInputRef = React.useRef<HTMLInputElement>(null);
-
-  const onCropComplete = useCallback((_: Area, croppedAreaPixels: Area) => {
-    setCroppedAreaPixels(croppedAreaPixels);
-  }, []);
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setImageToCrop(reader.result as string);
-      };
-      reader.readAsDataURL(file);
-    }
-    // Reset input value so same file can be selected again
-    if (e.target) e.target.value = '';
-  };
-
-  const applyCrop = async () => {
-    if (imageToCrop && croppedAreaPixels) {
-      const croppedImage = await getCroppedImg(imageToCrop, croppedAreaPixels);
-      if (croppedImage) {
-        setProfile(prev => ({ ...prev, profilePicture: croppedImage }));
-      }
-      setImageToCrop(null);
-    }
-  };
-
-  const fetchProfile = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const docRef = doc(db, 'profiles', userId);
-      const docSnap = await getDoc(docRef);
-      if (docSnap.exists()) {
-        setProfile(docSnap.data() as UserProfile);
-      } else if (readOnly) {
-         // Default mock for public profile if not found
-         setProfile(prev => ({...prev, name: 'Anonymous Farmer'}));
-      }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      setError(message);
-      console.error("Error fetching profile:", message);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   useEffect(() => {
+    async function fetchProfile() {
+      if (!auth.currentUser) return;
+      try {
+        const docRef = doc(db, 'profiles', auth.currentUser.uid);
+        const docSnap = await getDoc(docRef);
+        if (docSnap.exists()) {
+          setProfile({ ...docSnap.data(), uid: auth.currentUser.uid } as UserProfileData);
+        } else {
+          // Initialize profile if not exists
+          const initialProfile: any = {
+            name: auth.currentUser.displayName || 'Farmer',
+            userId: auth.currentUser.uid,
+            privacy: 'private',
+            farmLocation: 'Not set',
+            farmSize: '0 Hectares',
+            primaryCrop: 'Not set',
+            preferredSectorId: SECTORS[0].id
+          };
+          await setDoc(docRef, initialProfile);
+          setProfile({ ...initialProfile, uid: auth.currentUser.uid });
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.GET, `profiles/${auth.currentUser?.uid}`);
+      } finally {
+        setLoading(false);
+      }
+    }
     fetchProfile();
-  }, [userId, readOnly]);
+  }, []);
 
-  const handleSave = async () => {
-    if (readOnly) return;
+  const handleSectorChange = async (sectorId: string) => {
+    if (!auth.currentUser || !profile) return;
     setSaving(true);
     try {
-      await setDoc(doc(db, 'profiles', userId), profile);
-      onClose();
+      const docRef = doc(db, 'profiles', auth.currentUser.uid);
+      await updateDoc(docRef, { preferredSectorId: sectorId });
+      setProfile({ ...profile, preferredSectorId: sectorId });
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `profiles/${userId}`);
+      handleFirestoreError(error, OperationType.UPDATE, `profiles/${auth.currentUser.uid}`);
     } finally {
       setSaving(false);
     }
   };
 
-  const toggleExpertise = (skill: string) => {
-    if (readOnly) return;
-    setProfile(prev => ({
-      ...prev,
-      expertise: prev.expertise.includes(skill)
-        ? prev.expertise.filter(s => s !== skill)
-        : [...prev.expertise, skill]
-    }));
-  };
-
-  const getFlag = (code: string) => {
-    const flags: Record<string, string> = { 
-      'ID': '🇮🇩', 'US': '🇺🇸', 'NL': '🇳🇱', 'JP': '🇯🇵', 
-      'AU': '🇦🇺', 'BR': '🇧🇷', 'IN': '🇮🇳', 'FR': '🇫🇷', 
-      'DE': '🇩🇪', 'CA': '🇨🇦', 'VN': '🇻🇳', 'TH': '🇹🇭',
-      'GB': '🇬🇧', 'ES': '🇪🇸', 'IT': '🇮🇹', 'MX': '🇲🇽'
-    };
-    return flags[code] || '🌐';
-  };
-
-  if (loading) return null;
-
-  if (error) {
+  if (loading) {
     return (
-      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-sm">
-        <motion.div 
-          initial={{ opacity: 0, scale: 0.9 }}
-          animate={{ opacity: 1, scale: 1 }}
-          className="bg-white w-full max-w-md rounded-[40px] shadow-2xl p-10 text-center space-y-6"
-        >
-          <div className="w-20 h-20 bg-red-50 text-red-500 rounded-full flex items-center justify-center mx-auto">
-            <X size={40} />
-          </div>
-          <div>
-            <h3 className="text-xl font-bold text-stone-800">Connection Issue</h3>
-            <p className="text-sm text-stone-400 mt-2">
-              We couldn't reach the AgriVerse network. Please check your connection and try again.
-            </p>
-            {error.includes('offline') && (
-              <p className="text-[10px] text-red-400 mt-2 font-mono uppercase tracking-widest bg-red-50 py-2 rounded-lg">
-                Device Offline
-              </p>
-            )}
-          </div>
-          <div className="flex gap-3">
-            <button 
-              onClick={onClose}
-              className="flex-1 py-4 px-6 rounded-2xl bg-stone-100 text-stone-600 font-bold hover:bg-stone-200 transition-colors"
-            >
-              Cancel
-            </button>
-            <button 
-              onClick={fetchProfile}
-              className="flex-1 py-4 px-6 rounded-2xl bg-agri-green text-white font-bold shadow-lg shadow-agri-green/20 hover:scale-[1.02] active:scale-95 transition-all"
-            >
-              Retry Sync
-            </button>
-          </div>
-        </motion.div>
+      <div className="h-full flex flex-col items-center justify-center p-20 gap-4 opacity-50">
+        <Loader2 className="animate-spin text-primary" size={48} />
+        <p className="label-caps text-xs">Loading profile settings...</p>
       </div>
     );
   }
 
-  const isPrivate = readOnly && profile.privacy === 'private';
-
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-sm">
-      <motion.div 
-        initial={{ opacity: 0, scale: 0.9 }}
-        animate={{ opacity: 1, scale: 1 }}
-        className="bg-white w-full max-w-md rounded-[40px] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
-      >
-        <div className="p-8 pb-4 flex justify-between items-center bg-stone-50 border-b border-stone-100">
-           <h2 className="text-2xl font-serif font-bold text-agri-green">{readOnly ? 'Farmer Identity' : 'Farmer Profile'}</h2>
-           <button onClick={onClose} className="p-2 hover:bg-white rounded-full transition-colors text-stone-400">
-             <X size={24} />
-           </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-8 pt-6 space-y-6">
-          {/* Avatar & Basic Info */}
-          <div className="flex items-center gap-6">
-            <div className="relative group">
-              <img 
-                src={isPrivate ? 'https://images.unsplash.com/photo-1614850523296-d8c1af93d400?auto=format&fit=crop&q=80&w=200' : profile.profilePicture} 
-                className="w-24 h-24 rounded-3xl object-cover border-4 border-white shadow-xl grayscale-[0.5]"
-                alt="Avatar"
-              />
-              {!readOnly && (
-                <>
-                  <input 
-                    type="file" 
-                    ref={fileInputRef} 
-                    onChange={handleFileChange} 
-                    className="hidden" 
-                    accept="image/*"
-                  />
-                  <button 
-                    onClick={() => fileInputRef.current?.click()}
-                    className="absolute -bottom-2 -right-2 bg-agri-green text-white p-2 rounded-xl shadow-lg group-hover:scale-110 transition-transform"
-                  >
-                    <Camera size={14} />
-                  </button>
-                </>
-              )}
-            </div>
-            <div className="flex-1">
-                <label className="text-[10px] font-bold text-stone-400 uppercase tracking-widest mb-1 block">
-                  {readOnly ? 'Farmer Identity' : 'Full Name'}
-                </label>
-                {readOnly ? (
-                  <div>
-                    <p className="text-xl font-bold text-stone-800 flex items-center gap-2">
-                      {isPrivate ? 'Private Explorer' : profile.name} <span className="text-2xl">{getFlag(profile.nationality)}</span>
-                    </p>
-                    {isPrivate ? (
-                      <p className="text-[10px] font-bold text-stone-400 uppercase tracking-widest mt-1 italic">
-                        Profile is private
-                      </p>
-                    ) : (
-                      <div className="flex items-center gap-1.5 mt-1">
-                        <div className={`w-2 h-2 rounded-full ${
-                          userId.includes('farmer') ? 'bg-agri-green animate-pulse' : 
-                          userId.includes('pending') ? 'bg-agri-accent' :
-                          'bg-stone-300'
-                        }`}></div>
-                        <span className="text-[10px] font-bold text-stone-400 uppercase tracking-widest">
-                          {userId.includes('farmer') ? 'Connected' : 
-                          userId.includes('pending') ? 'Pending' :
-                          'Not Connected'}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="relative">
-                    <input 
-                      value={profile.name}
-                      onChange={e => setProfile({...profile, name: e.target.value})}
-                      className="w-full bg-stone-50 p-3 pl-12 rounded-2xl border border-transparent focus:border-agri-green/20 outline-none font-bold text-stone-800 transition-all font-serif"
-                      placeholder="Farmer Name"
-                    />
-                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-xl">
-                      {getFlag(profile.nationality)}
-                    </span>
-                  </div>
-                )}
+    <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pb-12">
+      {/* Left Column: Profile & Farm Info */}
+      <div className="md:col-span-8 space-y-8">
+        
+        {/* User Card */}
+        <motion.section 
+          initial={{ opacity: 0, x: -20 }}
+          animate={{ opacity: 1, x: 0 }}
+          className="agri-card flex flex-col sm:flex-row gap-6 items-center sm:items-start relative overflow-hidden group shadow-lg"
+        >
+          <div className="absolute top-0 left-0 w-2 h-full bg-primary group-hover:w-3 transition-all"></div>
+          <div className="w-28 h-28 rounded-3xl overflow-hidden border-4 border-white shrink-0 shadow-xl group-hover:rotate-2 transition-transform">
+            <img 
+              src={auth.currentUser?.photoURL || "https://images.unsplash.com/photo-1542435503-956c469947f6?auto=format&fit=crop&q=80&w=300"} 
+              alt="Profile" 
+              className="w-full h-full object-cover"
+            />
+          </div>
+          <div className="flex-1 text-center sm:text-left">
+            <h1 className="headline-lg text-on-surface mb-1">{profile?.displayName || 'Farmer'}</h1>
+            <p className="body-md text-on-surface-variant flex items-center justify-center sm:justify-start gap-2 italic">
+              <MapPin size={16} /> {profile?.farmName || 'Midwest Agritech Co-op'}
+            </p>
+            <div className="flex flex-wrap gap-2 mt-4 justify-center sm:justify-start">
+              <span className="px-4 py-1 bg-primary-fixed text-on-primary-fixed label-caps text-[10px] rounded-full">Premium Plan</span>
+              <span className="px-4 py-1 bg-surface-container text-on-surface-variant label-caps text-[10px] rounded-full border border-outline-variant">Verified Partner</span>
             </div>
           </div>
+          <button className="bg-surface text-on-surface border border-outline px-6 py-2.5 rounded-xl label-caps text-[10px] hover:bg-surface-container transition-all active:scale-95">
+            Edit Profile
+          </button>
+        </motion.section>
 
-          {isPrivate ? (
-            <div className="bg-stone-50 p-6 rounded-[32px] text-center border border-stone-100">
-               <Globe size={24} className="mx-auto text-stone-300 mb-2" />
-               <p className="text-[10px] font-bold text-stone-400 uppercase tracking-widest leading-relaxed">
-                 Detailed metrics are hidden by the explorer. 
-                 <br />
-                 <button className="text-agri-green underline mt-1">Request Connection</button>
-               </p>
+        {/* Farm Profile Grid */}
+        <section className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+          <div className="agri-card group hover:bg-primary/5 transition-colors">
+            <div className="flex items-center gap-3 mb-4">
+              <Layers className="text-on-surface-variant group-hover:text-primary transition-colors" size={20} />
+              <h2 className="label-caps text-on-surface-variant">Total Area</h2>
             </div>
-          ) : (
-            <>
-              {/* Identity Preview Card */}
-              {!readOnly && (
-                <div className="bg-gradient-to-br from-agri-green/5 to-agri-accent/5 p-6 rounded-[32px] border border-agri-green/10 mb-8">
-                  <label className="text-[10px] font-bold text-agri-green uppercase tracking-widest mb-4 block italic">Hub Card Preview</label>
-                  <div className="bg-white p-5 rounded-3xl shadow-sm border border-stone-100 flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-2xl bg-stone-100 overflow-hidden shrink-0 shadow-inner">
-                      <img src={profile.profilePicture} className="w-full h-full object-cover" alt="Preview" />
-                    </div>
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-bold text-stone-800">{profile.name || 'Your Name'}</span>
-                        <span className="text-lg">{getFlag(profile.nationality)}</span>
-                      </div>
-                      <p className="text-[9px] font-bold text-stone-400 uppercase tracking-widest">{profile.farmLocation || 'Location unknown'}</p>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-4">
-                 <div>
-                   <label className="text-[10px] font-bold text-stone-400 uppercase tracking-widest mb-1 block flex items-center gap-1">
-                     <MapPin size={10} /> Location
-                   </label>
-                   {readOnly ? (
-                     <p className="font-bold text-stone-700 text-sm bg-stone-50 p-3 rounded-2xl">{profile.farmLocation || 'Earth'}</p>
-                   ) : (
-                     <input 
-                       value={profile.farmLocation}
-                       onChange={e => setProfile({...profile, farmLocation: e.target.value})}
-                       className="w-full bg-stone-50 p-3 rounded-2xl border border-transparent focus:border-agri-green/20 outline-none font-bold text-stone-800 text-sm"
-                       placeholder="Sidoarjo, East Java"
-                     />
-                   )}
-                 </div>
-                 <div>
-                   <label className="text-[10px] font-bold text-stone-400 uppercase tracking-widest mb-1 block flex items-center gap-1">
-                     <Globe size={10} /> Nationality
-                   </label>
-                   {readOnly ? (
-                     <p className="font-bold text-stone-700 text-sm bg-stone-50 p-3 rounded-2xl flex items-center gap-2">
-                       {getFlag(profile.nationality)} {profile.nationality}
-                     </p>
-                   ) : (
-                     <div className="relative">
-                       <select 
-                         value={profile.nationality}
-                         onChange={e => setProfile({...profile, nationality: e.target.value})}
-                         className="w-full bg-stone-50 p-3 rounded-2xl border border-transparent focus:border-agri-green/20 outline-none font-bold text-stone-800 text-sm appearance-none cursor-pointer"
-                       >
-                         <option value="ID">🇮🇩 Indonesia</option>
-                         <option value="US">🇺🇸 USA</option>
-                         <option value="NL">🇳🇱 Netherlands</option>
-                         <option value="JP">🇯🇵 Japan</option>
-                         <option value="AU">🇦🇺 Australia</option>
-                         <option value="BR">🇧🇷 Brazil</option>
-                         <option value="IN">🇮🇳 India</option>
-                         <option value="FR">🇫🇷 France</option>
-                         <option value="DE">🇩🇪 Germany</option>
-                         <option value="CA">🇨🇦 Canada</option>
-                         <option value="VN">🇻🇳 Vietnam</option>
-                         <option value="TH">🇹🇭 Thailand</option>
-                         <option value="GB">🇬🇧 UK</option>
-                         <option value="MX">🇲🇽 Mexico</option>
-                         <option value="IT">🇮🇹 Italy</option>
-                         <option value="ES">🇪🇸 Spain</option>
-                       </select>
-                       <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-stone-400">
-                         <Globe size={14} />
-                       </div>
-                     </div>
-                   )}
-                 </div>
-              </div>
-
-              <div>
-                 <label className="text-[10px] font-bold text-stone-400 uppercase tracking-widest mb-1 block flex items-center gap-1">
-                   <Maximize size={10} /> Farm Size
-                 </label>
-                 {readOnly ? (
-                   <p className="font-bold text-stone-700 text-sm bg-stone-50 p-3 rounded-2xl">{profile.farmSize || 'Not specified'}</p>
-                 ) : (
-                   <div className="flex gap-2">
-                     <input 
-                       type="number"
-                       step="0.1"
-                       value={profile.farmSize?.split(' ')[0] || ''}
-                       onChange={e => {
-                         const parts = (profile.farmSize || '').split(' ');
-                         const unit = parts.length > 1 ? parts[1] : 'Hectares';
-                         setProfile({...profile, farmSize: `${e.target.value} ${unit}`.trim()});
-                       }}
-                       className="flex-1 bg-stone-50 p-3 rounded-2xl border border-transparent focus:border-agri-green/20 outline-none font-bold text-stone-800 text-sm"
-                       placeholder="e.g. 10"
-                     />
-                     <select 
-                       value={(profile.farmSize || '').split(' ')[1] || 'Hectares'}
-                       onChange={e => {
-                         const val = (profile.farmSize || '').split(' ')[0] || '';
-                         setProfile({...profile, farmSize: `${val} ${e.target.value}`.trim()});
-                       }}
-                       className="w-32 bg-stone-50 p-3 rounded-2xl border border-transparent focus:border-agri-green/20 outline-none font-bold text-stone-800 text-sm appearance-none cursor-pointer"
-                     >
-                       <option value="Hectares">Hectares</option>
-                       <option value="Acres">Acres</option>
-                       <option value="Sqm">Sqm</option>
-                     </select>
-                   </div>
-                 )}
-              </div>
-
-              {/* Expertise */}
-              <div>
-                 <label className="text-[10px] font-bold text-stone-400 uppercase tracking-widest mb-3 block flex items-center gap-1">
-                   <Award size={10} /> Expertise
-                 </label>
-                 <div className="flex flex-wrap gap-2">
-                    {readOnly ? (
-                      profile.expertise.length > 0 ? (
-                        profile.expertise.map(skill => (
-                          <span key={skill} className="px-4 py-2 rounded-xl text-[10px] font-bold uppercase tracking-tighter bg-agri-accent/20 text-agri-green border border-agri-accent/30">
-                            {skill}
-                          </span>
-                        ))
-                      ) : (
-                        <span className="text-xs text-stone-400 italic">No expertise listed.</span>
-                      )
-                    ) : (
-                      EXPERTISE_OPTIONS.map(option => (
-                        <button
-                          key={option}
-                          onClick={() => toggleExpertise(option)}
-                          className={`px-4 py-2 rounded-xl text-[10px] font-bold uppercase tracking-tighter transition-all border ${
-                            profile.expertise.includes(option)
-                              ? 'bg-agri-green text-white border-agri-green shadow-md shadow-agri-green/20'
-                              : 'bg-stone-50 text-stone-400 border-stone-100 hover:border-stone-200'
-                          }`}
-                        >
-                          {option}
-                        </button>
-                      ))
-                    )}
-                 </div>
-              </div>
-            </>
-          )}
-
-          {!readOnly && (
-            <div className="bg-stone-50 p-4 rounded-3xl border border-stone-100">
-               <label className="text-[10px] font-bold text-stone-400 uppercase tracking-widest mb-3 block">Privacy Settings</label>
-               <div className="flex gap-2">
-                 {(['public', 'private'] as const).map(p => (
-                   <button
-                     key={p}
-                     onClick={() => setProfile({...profile, privacy: p})}
-                     className={`flex-1 py-3 rounded-xl text-xs font-bold capitalize transition-all ${
-                       profile.privacy === p 
-                         ? 'bg-white text-agri-green shadow-sm border border-stone-100' 
-                         : 'text-stone-400 hover:text-stone-600'
-                     }`}
-                   >
-                     {p === 'public' ? 'Public (Visible to All)' : 'Network Only'}
-                   </button>
-                 ))}
-               </div>
+            <div className="flex items-baseline gap-2">
+              <span className="data-display text-on-surface">{profile?.totalArea || '1,240'}</span>
+              <span className="body-md text-on-surface-variant">Acres</span>
             </div>
-          )}
-        </div>
-
-        {!readOnly && (
-          <div className="p-8 pt-4 bg-stone-50 border-t border-stone-100">
-             <button 
-               onClick={handleSave}
-               disabled={saving || !profile.name}
-               className="w-full bg-agri-green text-white py-4 rounded-2xl font-bold flex items-center justify-center gap-3 hover:scale-[1.02] active:scale-95 transition-all disabled:opacity-50"
-             >
-               {saving ? 'Syncing...' : <><Save size={18} /> Update Profile</>}
-             </button>
           </div>
-        )}
-      </motion.div>
-
-      <AnimatePresence>
-        {imageToCrop && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[110] bg-stone-900 flex flex-col"
-          >
-            <div className="p-6 flex justify-between items-center bg-stone-900 border-b border-stone-800">
-              <h3 className="text-white font-bold flex items-center gap-2">
-                <Scissors size={20} className="text-agri-accent" />
-                Adjust Your Photo
-              </h3>
-              <button 
-                onClick={() => setImageToCrop(null)} 
-                className="p-2 hover:bg-stone-800 rounded-full transition-colors text-stone-400 hover:text-white"
-              >
-                <X size={24} />
+          <div className="agri-card group hover:bg-primary/5 transition-colors">
+            <div className="flex items-center gap-3 mb-4">
+              <Sprout className="text-on-surface-variant group-hover:text-primary transition-colors" size={20} />
+              <h2 className="label-caps text-on-surface-variant">Primary Crop</h2>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="headline-md text-on-surface">{profile?.primaryCrop || 'Soybeans'}</span>
+              <span className="body-md text-on-surface-variant text-sm font-medium">Non-GMO</span>
+            </div>
+          </div>
+          
+          <div className="agri-card sm:col-span-2">
+            <div className="flex items-center justify-between mb-6">
+              <div className="flex items-center gap-3">
+                <Radio className="text-primary animate-pulse" size={20} />
+                <h2 className="label-caps text-on-surface-variant">Active Hardware</h2>
+              </div>
+              <button className="text-primary label-sm uppercase flex items-center gap-1 hover:underline">
+                Manage All <ChevronRight size={14} />
               </button>
             </div>
+            <div className="divide-y divide-surface-container-highest">
+              <HardwareItem label="Soil Moisture Probes" count={12} status="Active" />
+              <HardwareItem label="Weather Stations" count={3} status="Active" />
+              <HardwareItem label="Irrigation Controllers" count={8} status="Active" />
+            </div>
+          </div>
+        </section>
+      </div>
+
+      {/* Right Column: Settings */}
+      <div className="md:col-span-4 flex flex-col gap-8">
+        <section className="agri-card !p-0 overflow-hidden shadow-md">
+          <div className="p-4 px-6 border-b border-outline-variant bg-surface/50 flex justify-between items-center">
+            <h2 className="headline-sm text-on-surface text-lg">App Settings</h2>
+            <Settings2 size={18} className="text-on-surface-variant" />
+          </div>
+          <div className="flex flex-col">
+            <SettingToggle 
+              icon={<Bell size={20} />} 
+              label="Push Notifications" 
+              desc="Alerts for critical metrics" 
+              checked={permission === 'granted'}
+              onChange={requestPermission}
+            />
             
-            <div className="flex-1 relative bg-black">
-              <Cropper
-                image={imageToCrop}
-                crop={crop}
-                zoom={zoom}
-                aspect={1}
-                onCropChange={setCrop}
-                onCropComplete={onCropComplete}
-                onZoomChange={setZoom}
-              />
+            <div className="p-6 border-b border-surface-container-highest hover:bg-surface-container-low transition-colors">
+              <div className="flex items-center gap-4 mb-4">
+                <div className="text-on-surface-variant"><MapPin size={20} /></div>
+                <div className="flex flex-col">
+                  <span className="body-lg font-bold text-on-surface">Monitoring Location</span>
+                  <span className="body-md text-[13px] text-on-surface-variant font-medium">Default real-time data source</span>
+                </div>
+              </div>
+              <div className="space-y-4">
+                {['Singapore', 'Indonesia', 'USA'].map(region => (
+                  <div key={region} className="space-y-2">
+                    <p className="label-caps text-[9px] text-stone-400 font-black tracking-widest pl-1">{region.toUpperCase()}</p>
+                    <div className="grid grid-cols-1 gap-2">
+                      {SECTORS.filter(s => s.region === region).map(sector => (
+                        <button 
+                          key={sector.id}
+                          disabled={saving}
+                          onClick={() => handleSectorChange(sector.id)}
+                          className={`flex items-center justify-between p-3 rounded-xl border transition-all text-left ${
+                            profile?.preferredSectorId === sector.id 
+                              ? 'bg-primary border-primary text-white shadow-md' 
+                              : 'bg-white border-outline-variant text-on-surface hover:border-primary/50'
+                          }`}
+                        >
+                          <div>
+                            <p className={`text-xs font-black ${profile?.preferredSectorId === sector.id ? 'text-white' : 'text-on-surface'}`}>{sector.name}</p>
+                            <p className={`text-[10px] ${profile?.preferredSectorId === sector.id ? 'text-white/70' : 'text-stone-400'}`}>{sector.id}</p>
+                          </div>
+                          {profile?.preferredSectorId === sector.id && <ShieldCheck size={16} />}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
 
-            <div className="p-8 bg-stone-900 border-t border-stone-800 space-y-6">
-              <div className="flex flex-col gap-2 max-w-md mx-auto">
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] font-bold text-stone-500 uppercase tracking-widest">Zoom Level</span>
-                  <span className="text-xs font-mono text-agri-green">{zoom.toFixed(1)}x</span>
-                </div>
-                <input
-                  type="range"
-                  value={zoom}
-                  min={1}
-                  max={3}
-                  step={0.1}
-                  aria-labelledby="Zoom"
-                  onChange={(e) => setZoom(Number(e.target.value))}
-                  className="w-full h-1.5 bg-stone-800 rounded-lg appearance-none cursor-pointer accent-agri-green"
-                />
-              </div>
-              <div className="flex gap-4 max-w-md mx-auto">
-                <button
-                  onClick={() => setImageToCrop(null)}
-                  className="flex-1 bg-stone-800 text-stone-400 py-4 rounded-2xl font-bold hover:bg-stone-700 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={applyCrop}
-                  className="flex-[2] bg-agri-green text-white py-4 rounded-2xl font-bold shadow-xl shadow-agri-green/20 hover:scale-[1.02] active:scale-95 transition-all"
-                >
-                  Finalize Crop
-                </button>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            <SettingSelect 
+              icon={<Globe size={20} />} 
+              label="Language" 
+              desc="Regional formatting" 
+              value="English (US)" 
+            />
+            <SettingToggle 
+              icon={<Moon size={20} />} 
+              label="Dark Mode" 
+              desc="Reduce glare in field" 
+            />
+            <SettingLink icon={<ShieldCheck size={20} />} label="Privacy Policy" />
+            <SettingLink icon={<HelpCircle size={20} />} label="Support Center" />
+          </div>
+        </section>
+
+        {/* Logout */}
+        <button 
+          onClick={onLogout}
+          className="w-full bg-surface border border-error/30 text-error hover:bg-error-container hover:text-on-error-container transition-all duration-300 py-4 rounded-2xl label-caps shadow-sm flex items-center justify-center gap-3 font-black active:scale-95"
+        >
+          <LogOut size={20} />
+          Sign Out
+        </button>
+      </div>
     </div>
+  );
+}
+
+function HardwareItem({ label, count, status }: any) {
+  return (
+    <div className="flex justify-between items-center py-4 group cursor-pointer hover:px-2 transition-all">
+      <span className="body-md font-bold text-on-surface">{label}</span>
+      <div className="flex items-center gap-3">
+        <span className="body-md text-on-surface-variant text-sm font-medium">{count} Active</span>
+        <ChevronRight size={16} className="text-outline-variant group-hover:text-primary transition-colors" />
+      </div>
+    </div>
+  );
+}
+
+function SettingToggle({ icon, label, desc, checked = false, onChange }: any) {
+  const [active, setActive] = React.useState(checked);
+
+  React.useEffect(() => {
+    setActive(checked);
+  }, [checked]);
+
+  const handleToggle = async () => {
+    if (onChange) {
+      const result = await onChange();
+      if (result !== undefined) setActive(result);
+    } else {
+      setActive(!active);
+    }
+  };
+
+  return (
+    <div className="p-6 flex items-center justify-between border-b border-surface-container-highest hover:bg-surface-container-low transition-colors">
+      <div className="flex items-center gap-4">
+        <div className="text-on-surface-variant">{icon}</div>
+        <div className="flex flex-col">
+          <span className="body-lg font-bold text-on-surface">{label}</span>
+          <span className="body-md text-[13px] text-on-surface-variant font-medium">{desc}</span>
+        </div>
+      </div>
+      <button 
+        onClick={handleToggle}
+        className={`w-12 h-6 rounded-full transition-all relative ${active ? 'bg-primary' : 'bg-surface-container-highest'}`}
+      >
+        <div className={`absolute top-1 left-1 w-4 h-4 bg-white rounded-full transition-transform shadow-sm ${active ? 'translate-x-6' : 'translate-x-0'}`} />
+      </button>
+    </div>
+  );
+}
+
+function SettingSelect({ icon, label, desc, value }: any) {
+  return (
+    <div className="p-6 flex items-center justify-between border-b border-surface-container-highest hover:bg-surface-container-low transition-colors">
+      <div className="flex items-center gap-4">
+        <div className="text-on-surface-variant">{icon}</div>
+        <div className="flex flex-col">
+          <span className="body-lg font-bold text-on-surface">{label}</span>
+          <span className="body-md text-[13px] text-on-surface-variant font-medium">{desc}</span>
+        </div>
+      </div>
+      <div className="text-sm font-black text-primary bg-primary/5 px-3 py-1 rounded-lg border border-primary/10">
+        {value}
+      </div>
+    </div>
+  );
+}
+
+function SettingLink({ icon, label }: any) {
+  return (
+    <a href="#" className="p-6 flex items-center justify-between hover:bg-surface-container-low transition-colors group">
+      <div className="flex items-center gap-4">
+        <div className="text-on-surface-variant group-hover:text-primary transition-colors">{icon}</div>
+        <span className="body-lg font-bold text-on-surface">{label}</span>
+      </div>
+      <ChevronRight size={18} className="text-on-surface-variant group-hover:translate-x-1 transition-transform" />
+    </a>
   );
 }

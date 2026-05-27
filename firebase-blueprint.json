@@ -55,7 +55,8 @@
         "nationality": { "type": "string" },
         "privacy": { "type": "string", "enum": ["public", "private"] },
         "farmSize": { "type": "string", "description": "Size of the farm (e.g., 10 Hectares)" },
-        "userId": { "type": "string" }
+        "userId": { "type": "string" },
+        "preferredSectorId": { "type": "string" }
       },
       "required": ["name", "userId", "privacy"]
     },
@@ -103,6 +104,61 @@
         "userId": { "type": "string" }
       },
       "required": ["cropType", "prediction", "timestamp", "userId"]
+    },
+    "Task": {
+      "title": "Farm Task",
+      "description": "A scheduled task for farm management.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "in-progress", "completed"] },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "dueDate": { "type": "string" },
+        "category": { "type": "string", "enum": ["irrigation", "pest", "harvest", "maintenance", "other"] },
+        "assignedSector": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "userId": { "type": "string" },
+        "reminderAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "status", "priority", "dueDate", "category", "userId", "createdAt"]
+    },
+    "SensorThreshold": {
+      "title": "Sensor Threshold Alert",
+      "description": "User defined threshold for sensor alerts.",
+      "type": "object",
+      "properties": {
+        "sensorType": { "type": "string", "enum": ["moisture", "temperature", "humidity"] },
+        "thresholdValue": { "type": "number" },
+        "condition": { "type": "string", "enum": ["above", "below"] },
+        "isEnabled": { "type": "boolean" },
+        "userId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sensorType", "thresholdValue", "condition", "isEnabled", "userId", "createdAt"]
+    },
+    "CropRotationPlan": {
+      "title": "Crop Rotation Plan",
+      "description": "AI-suggested crop rotation schedule.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "currentCrop": { "type": "string" },
+        "soilCondition": { "type": "string" },
+        "plan": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "year": { "type": "number" },
+              "crop": { "type": "string" },
+              "benefits": { "type": "string" }
+            }
+          }
+        },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "currentCrop", "soilCondition", "plan", "createdAt"]
     }
   },
   "firestore": {
@@ -129,6 +185,18 @@
     "predictions": {
       "schema": "YieldPrediction",
       "description": "History of AI-powered yield forecasts."
+    },
+    "tasks": {
+      "schema": "Task",
+      "description": "User farm tasks."
+    },
+    "thresholds": {
+      "schema": "SensorThreshold",
+      "description": "Customized sensor alert thresholds."
+    },
+    "rotationPlans": {
+      "schema": "CropRotationPlan",
+      "description": "AI-generated crop rotation strategies."
     }
   }
 }

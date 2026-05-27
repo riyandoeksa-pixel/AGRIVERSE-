@@ -1,4 +1,18 @@
-export type View = 'home' | 'monitoring' | 'ai' | 'marketplace' | 'stats' | 'community';
+export type View = 'home' | 'monitoring' | 'ai' | 'marketplace' | 'stats' | 'community' | 'profile' | 'tasks' | 'rotation' | 'scanner';
+
+export interface Task {
+  id: string;
+  title: string;
+  description: string;
+  status: 'pending' | 'in-progress' | 'completed';
+  priority: 'low' | 'medium' | 'high';
+  dueDate: string;
+  category: 'irrigation' | 'pest' | 'harvest' | 'maintenance' | 'other';
+  assignedSector?: string;
+  createdAt: string;
+  userId: string;
+  reminderAt?: string;
+}
 
 export interface WeatherData {
   temp: number;
@@ -14,13 +28,6 @@ export interface SoilStatus {
   ph: number;
 }
 
-export interface Task {
-  id: string;
-  title: string;
-  status: 'In Progress' | 'Not Started';
-  image?: string;
-}
-
 export interface Product {
   id: string;
   name: string;
@@ -28,4 +35,38 @@ export interface Product {
   rating: number;
   image: string;
   category: string;
+}
+
+export interface SensorThreshold {
+  id: string;
+  sensorType: 'moisture' | 'temperature' | 'humidity';
+  thresholdValue: number;
+  condition: 'above' | 'below';
+  isEnabled: boolean;
+  userId: string;
+  createdAt: string;
+}
+
+export interface CropRotationPlan {
+  id: string;
+  userId: string;
+  currentCrop: string;
+  soilCondition: string;
+  plan: {
+    year: number;
+    crop: string;
+    benefits: string;
+  }[];
+  createdAt: string;
+}
+
+export interface UserProfileData {
+  uid: string;
+  displayName: string;
+  email: string;
+  photoURL?: string;
+  preferredSectorId?: string;
+  farmName?: string;
+  totalArea?: number;
+  primaryCrop?: string;
 }

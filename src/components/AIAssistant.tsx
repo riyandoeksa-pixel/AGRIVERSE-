@@ -1,639 +1,376 @@
-import { useState, useEffect } from 'react';
-import { Search, Info, CheckCircle2, Circle, Sun, ThumbsUp, ThumbsDown, Bell, Trash2, Users, RotateCcw, Sprout, Layers, Calendar } from 'lucide-react';
-import { GoogleGenAI } from '@google/genai';
+import React, { useState, useRef, useEffect } from 'react';
+import { 
+  BrainCircuit, 
+  Send, 
+  Camera,
+  Image as ImageIcon,
+  X,
+  Sparkles, 
+  Bug, 
+  Sprout, 
+  Bot, 
+  Trash2,
+  RefreshCw,
+  Info,
+  ChevronDown,
+  BarChart3,
+  MapPin
+} from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { collection, addDoc, serverTimestamp, onSnapshot, query, deleteDoc, doc, updateDoc, orderBy, limit } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import ProfileModal from './UserProfile';
+import { collection, addDoc, serverTimestamp, query, orderBy, onSnapshot, limit } from 'firebase/firestore';
+import { db, auth } from '../lib/firebase';
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || '' });
-
-interface Reminder {
+interface Message {
   id: string;
-  taskId: string;
-  taskTitle: string;
-  time: string;
-  status: 'active' | 'triggered';
+  role: 'user' | 'assistant';
+  content: string;
+  image?: string;
+  type?: 'text' | 'pest' | 'harvest' | 'soil';
 }
 
-interface ChatMessage {
-  id: string;
-  query: string;
-  response: string;
-  timestamp: any;
-  userId: string;
-}
+type AIMode = 'General' | 'Agriculture' | 'Market' | 'Research';
 
 export default function AIAssistant() {
-  const [queryText, setQueryText] = useState('');
-  const [response, setResponse] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Message[]>([
+    { id: '1', role: 'assistant', content: "Hello! I'm your AgriVerse Assistant. How can I help you optimize your farm today?" }
+  ]);
+  const [input, setInput] = useState('');
+  const [selectedImage, setSelectedImage] = useState<{ url: string; file: File; base64: string } | null>(null);
   const [loading, setLoading] = useState(false);
-  const [feedback, setFeedback] = useState<'helpful' | 'not-helpful' | null>(null);
-  const [reminders, setReminders] = useState<Record<string, Reminder>>({});
-  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
-  const [showReminderPicker, setShowReminderPicker] = useState<string | null>(null);
-  const [reminderTime, setReminderTime] = useState('');
-  const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
+  const [mode, setMode] = useState<AIMode>('Agriculture');
+  const [showModes, setShowModes] = useState(false);
   
-  // Rotation Planner states
-  const [currentCropsInput, setCurrentCropsInput] = useState('');
-  const [soilType, setSoilType] = useState('Loamy');
-  const [rotationPlan, setRotationPlan] = useState<string | null>(null);
-  const [planLoading, setPlanLoading] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    // Request notification permission
-    if ("Notification" in window && Notification.permission !== "granted" && Notification.permission !== "denied") {
-      Notification.requestPermission();
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
+  }, [messages, selectedImage]);
 
-    const unsubscribeReminders = onSnapshot(collection(db, 'reminders'), (snapshot) => {
-      const remindersData: Record<string, Reminder> = {};
-      snapshot.forEach((doc) => {
-        const data = doc.data() as Omit<Reminder, 'id'>;
-        remindersData[data.taskId] = { id: doc.id, ...data };
-      });
-      setReminders(remindersData);
-    }, (error) => {
-      handleFirestoreError(error, OperationType.GET, 'reminders');
-    });
-
-    const chatQuery = query(
-      collection(db, 'chats'),
-      orderBy('timestamp', 'desc'),
-      limit(20)
-    );
-
-    const unsubscribeChat = onSnapshot(chatQuery, (snapshot) => {
-      const chats: ChatMessage[] = [];
-      snapshot.forEach((doc) => {
-        chats.push({ id: doc.id, ...doc.data() } as ChatMessage);
-      });
-      setChatHistory(chats);
-    }, (error) => {
-      handleFirestoreError(error, OperationType.GET, 'chats');
-    });
-
-    return () => {
-      unsubscribeReminders();
-      unsubscribeChat();
-    };
-  }, []);
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      const now = new Date().getTime();
-      Object.entries(reminders).forEach(([taskId, reminderData]) => {
-        const reminder = reminderData as Reminder;
-        if (reminder.status === 'active' && new Date(reminder.time).getTime() <= now) {
-          // Trigger notification
-          if ("Notification" in window && Notification.permission === "granted") {
-            const task = tasks.find(t => t.id === taskId);
-            new Notification("Task Reminder: Aurora AI", {
-              body: `It's time for: ${task?.title || 'Your task'}`,
-              icon: "https://api.iconify.design/lucide:bot.svg"
-            });
-          }
-          // Mark as triggered in Firestore
-          try {
-            updateDoc(doc(db, 'reminders', reminder.id), { status: 'triggered' });
-          } catch (error) {
-            handleFirestoreError(error, OperationType.UPDATE, `reminders/${reminder.id}`);
-          }
-        }
-      });
-    }, 30000); // Check every 30 seconds
-
-    return () => clearInterval(interval);
-  }, [reminders]);
-
-  const tasks = [
-    { id: '1', title: 'Pest Spray: Corn B', status: 'In Progress', color: 'bg-amber-500' },
-    { id: '2', title: 'Harvest: Rice Field 1', status: 'Not Started', color: 'bg-stone-300', textDark: true },
-    { id: '3', title: 'Soil Test: South Ridge', status: 'In Progress', color: 'bg-agri-accent' },
-  ];
-
-  const handleSetReminder = async (taskId: string) => {
-    if (reminderTime) {
-      const task = tasks.find(t => t.id === taskId);
-      try {
-        await addDoc(collection(db, 'reminders'), {
-          taskId,
-          taskTitle: task?.title || 'Unknown Task',
-          time: reminderTime,
-          status: 'active',
-          createdAt: serverTimestamp()
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setSelectedImage({
+          url: URL.createObjectURL(file), // createObjectURL might need cleanup, but keeping simple
+          file,
+          base64: reader.result as string
         });
-        setShowReminderPicker(null);
-        setReminderTime('');
-      } catch (error) {
-        handleFirestoreError(error, OperationType.WRITE, 'reminders');
-      }
+      };
+      reader.readAsDataURL(file);
     }
+    e.target.value = '';
   };
 
-  const handleDeleteReminder = async (reminderId: string) => {
-    try {
-      await deleteDoc(doc(db, 'reminders', reminderId));
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `reminders/${reminderId}`);
-    }
-  };
+  const handleSend = async () => {
+    if ((!input.trim() && !selectedImage) || loading) return;
 
-  const handleClearAll = async () => {
-    try {
-      const deletePromises = (Object.values(reminders) as Reminder[]).map(reminder => 
-        deleteDoc(doc(db, 'reminders', reminder.id))
-      );
-      await Promise.all(deletePromises);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, 'reminders (batch)');
-    }
-  };
-
-  const handleSearch = async () => {
-    if (!queryText) return;
+    const userMessage: Message = { 
+      id: Date.now().toString(), 
+      role: 'user', 
+      content: input || (selectedImage ? "Analyze this image." : ""),
+      image: selectedImage?.url
+    };
+    
+    setMessages(prev => [...prev, userMessage]);
+    
+    const queryText = input;
+    const imageData = selectedImage ? selectedImage.base64.split(',')[1] : null;
+    const mimeType = selectedImage ? selectedImage.file.type : null;
+    
+    setInput('');
+    setSelectedImage(null);
     setLoading(true);
-    setFeedback(null);
-    try {
-      const result = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents: `You are Aurora AI, an expert agricultural consultant. Answer this query concisely: ${queryText}`
-      });
-      const aiResponse = result.text || 'No response found.';
-      setResponse(aiResponse);
 
-      // Save to chat history
+    try {
+      const response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          input: queryText,
+          imageData,
+          mimeType,
+          mode
+        }),
+      });
+
+      if (!response.ok) {
+        let errorData;
+        try {
+          errorData = await response.json();
+        } catch (e) {
+          errorData = {};
+        }
+        let errMsg = errorData.error;
+        if (typeof errMsg === 'object') {
+           errMsg = JSON.stringify(errMsg);
+        }
+        throw new Error(errMsg || 'Network response was not ok');
+      }
+
+      const result = await response.json();
+      const text = result.text || "I couldn't generate a response. Please try again.";
+
+      const assistantMessage: Message = { 
+        id: (Date.now() + 1).toString(), 
+        role: 'assistant', 
+        content: text 
+      };
+      setMessages(prev => [...prev, assistantMessage]);
+
+      // Save to history
       await addDoc(collection(db, 'chats'), {
         query: queryText,
-        response: aiResponse,
+        mode,
+        response: text,
         timestamp: serverTimestamp(),
-        userId: 'current_user' // Placeholder for actual auth
+        userId: auth.currentUser?.uid || 'anonymous'
       });
+    } catch (error: any) {
+      let errorMessage = "I'm having trouble analyzing that request. Please try again or check your connection.";
+      const errStr = error.message?.toLowerCase() || '';
       
-      setQueryText('');
-    } catch (error) {
-      setResponse('Failed to get AI recommendations. Please check your API key.');
-      console.error("AI Error:", error);
+      if (errStr.includes('gemini_api_key') || errStr.includes('api key not valid') || errStr.includes('permission_denied') || errStr.includes('403') || errStr.includes('permission')) {
+        errorMessage = "Error: Invalid or missing Gemini API Key. Please check your API key in the app Settings > Secrets.";
+        console.warn('Gemini API Warning:', errorMessage);
+      } else {
+        console.error('Gemini Error:', error);
+      }
+      
+      setMessages(prev => [...prev, { 
+        id: 'err', 
+        role: 'assistant', 
+        content: errorMessage
+      }]);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleGenerateRotationPlan = async () => {
-    if (!currentCropsInput) return;
-    setPlanLoading(true);
-    setRotationPlan(null);
-    try {
-      const result = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents: `You are an expert agricultural scientist. Provide an optimal 4-season crop rotation plan for a farm currently growing: ${currentCropsInput}. The soil type is ${soilType}. Consider soil nitrogen fixation, pest cycle disruption, and nutrient balance. Provide the output as a clear, structured schedule with reasoning for each step.`
-      });
-      const aiPlan = result.text || 'No rotation plan found.';
-      setRotationPlan(aiPlan);
-
-      // Save to rotation history
-      await addDoc(collection(db, 'rotations'), {
-        currentCrops: currentCropsInput.split(',').map(c => c.trim()),
-        soilType: soilType,
-        schedule: aiPlan,
-        timestamp: serverTimestamp(),
-        userId: 'current_user' // Placeholder
-      });
-      
-    } catch (error) {
-      setRotationPlan('Failed to generate rotation plan. Please try again.');
-      console.error("AI Rotation Error:", error);
-    } finally {
-      setPlanLoading(false);
-    }
-  };
-
-  const handleFeedback = async (type: 'helpful' | 'not-helpful') => {
-    if (!response) return;
-    
-    setFeedback(type);
-    try {
-      await addDoc(collection(db, 'feedback'), {
-        query: queryText || 'Recent Interaction', // fallback if queryText was cleared
-        response: response,
-        feedback: type,
-        timestamp: serverTimestamp(),
-      });
-      console.log(`Feedback successfully stored in Firestore: ${type}`);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'feedback');
+  const getModeIcon = (m: AIMode) => {
+    switch (m) {
+      case 'General': return <Sparkles size={16} />;
+      case 'Agriculture': return <Sprout size={16} />;
+      case 'Market': return <BarChart3 size={16} />;
+      case 'Research': return <Bot size={16} />;
     }
   };
 
   return (
-    <div className="min-h-screen bg-stone-bg">
-       {/* AI Header Section */}
-       <section className="bg-stone-800 rounded-b-[48px] p-8 pb-12 shadow-2xl relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-stone-700/20 rounded-full -mr-32 -mt-32"></div>
-          
-          <div className="relative z-10">
-             <div className="flex items-center gap-4 mb-10">
-                <div className="w-12 h-12 rounded-2xl bg-agri-accent flex items-center justify-center shadow-lg shadow-agri-accent/20">
-                   <div className="w-7 h-7 border-4 border-stone-800 rounded-full border-t-transparent animate-spin-slow"></div>
-                </div>
-                <div>
-                   <h3 className="text-xl font-bold font-serif text-white tracking-wide">Aurora AI</h3>
-                   <p className="text-[10px] text-stone-400 font-bold uppercase tracking-widest">Digital Consultant</p>
-                </div>
-             </div>
-
-             <div className="bg-stone-700/30 backdrop-blur-md border border-stone-600/50 p-6 rounded-3xl mb-8">
-                <p className="text-stone-300 text-sm italic leading-relaxed">
-                  "Aphid detected on Corn Block B. Recommend organic Neem oil application before 10 AM."
-                </p>
-             </div>
-
-             {/* Search Bar */}
-             <div className="relative flex items-center bg-white rounded-2xl px-5 py-4 shadow-xl border border-stone-100">
-                <Search size={20} className="text-stone-300 mr-4" />
-                <input 
-                  type="text" 
-                  placeholder="Ask Aurora AI..." 
-                  className="flex-1 bg-transparent outline-none text-stone-800 placeholder:text-stone-300 text-sm font-medium"
-                  value={queryText}
-                  onChange={(e) => setQueryText(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-                />
-                <button onClick={handleSearch} disabled={loading} className="text-agri-green font-bold text-xs uppercase tracking-widest px-4 py-2 bg-stone-100 rounded-xl hover:bg-agri-accent hover:text-stone-800 transition-all">
-                  {loading ? '...' : 'Send'}
-                </button>
-             </div>
+    <div className="flex flex-col h-[calc(100vh-200px)] max-w-4xl mx-auto bg-surface rounded-3xl shadow-[0_12px_40px_-12px_rgba(0,0,0,0.15)] border border-outline-variant overflow-hidden">
+      {/* Header */}
+      <div className="px-5 py-4 bg-primary text-on-primary flex items-center justify-between border-b border-white/10 z-20">
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-xl bg-white/15 flex items-center justify-center backdrop-blur-md shadow-inner">
+            <BrainCircuit size={24} />
           </div>
-       </section>
+          <div>
+            <h2 className="font-bold text-lg leading-tight flex items-center gap-2">
+              AgriVerse AI
+            </h2>
+            <div className="flex items-center gap-1.5 mt-0.5">
+              <div className="w-2 h-2 bg-emerald-400 rounded-full animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
+              <span className="text-[10px] font-bold uppercase tracking-widest opacity-80">Online • Context Aware</span>
+            </div>
+          </div>
+        </div>
+        
+        <div className="relative">
+          <button 
+            onClick={() => setShowModes(!showModes)}
+            className="flex items-center gap-2 px-3 py-1.5 bg-white/10 hover:bg-white/20 transition-all rounded-lg text-sm font-bold border border-white/10"
+          >
+            {getModeIcon(mode)}
+            {mode}
+            <ChevronDown size={14} className={`transition-transform duration-300 ${showModes ? 'rotate-180' : ''}`} />
+          </button>
+          
+          <AnimatePresence>
+            {showModes && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setShowModes(false)} />
+                <motion.div
+                  initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                  className="absolute right-0 top-full mt-2 w-48 bg-surface rounded-xl shadow-2xl border border-outline-variant z-40 overflow-hidden transform-origin-top-right text-on-surface"
+                >
+                  {(['General', 'Agriculture', 'Market', 'Research'] as AIMode[]).map((m) => (
+                    <button
+                      key={m}
+                      onClick={() => { setMode(m); setShowModes(false); }}
+                      className={`w-full flex items-center gap-3 px-4 py-3 text-sm font-bold transition-all ${
+                        mode === m ? 'bg-primary/10 text-primary' : 'hover:bg-surface-container'
+                      }`}
+                    >
+                      {getModeIcon(m)}
+                      {m}
+                    </button>
+                  ))}
+                </motion.div>
+              </>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
 
-       {/* AI Insights & Tracking */}
-       <div className="p-8 space-y-10">
-          {selectedProfileId && (
-            <ProfileModal userId={selectedProfileId} onClose={() => setSelectedProfileId(null)} readOnly />
-          )}
+      {/* Context Awareness Banner */}
+      <div className="bg-primary/5 border-b border-primary/10 px-4 py-2 flex items-center gap-3 text-xs text-on-surface-variant font-medium">
+         <MapPin size={14} className="text-primary" />
+         <span>Active Farm Profile: <strong className="text-on-surface">Sector 4, West Region</strong> • Clay Soil</span>
+      </div>
 
-          {response && (
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="bg-agri-green rounded-[32px] p-8 text-white shadow-xl relative"
+      {/* Messages */}
+      <div 
+        ref={scrollRef}
+        className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6 scroll-smooth bg-surface-container-lowest"
+      >
+        <AnimatePresence initial={false}>
+          {messages.map((m) => (
+            <motion.div
+              key={m.id}
+              initial={{ opacity: 0, y: 10, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
             >
-               <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-agri-accent/20 flex items-center justify-center">
-                      <Info size={16} className="text-agri-accent" />
-                    </div>
-                    <h4 className="text-lg font-serif italic text-agri-accent">Aurora's Directive</h4>
-                  </div>
-                  
-                  {/* Feedback Mechanism */}
-                  {!feedback ? (
-                    <div className="flex items-center gap-2">
-                       <button 
-                         onClick={() => handleFeedback('helpful')}
-                         className="p-2 bg-white/10 rounded-full hover:bg-white/20 transition-colors"
-                         title="Helpful"
-                       >
-                         <ThumbsUp size={14} className="text-stone-300" />
-                       </button>
-                       <button 
-                         onClick={() => handleFeedback('not-helpful')}
-                         className="p-2 bg-white/10 rounded-full hover:bg-white/20 transition-colors"
-                         title="Not Helpful"
-                       >
-                         <ThumbsDown size={14} className="text-stone-300" />
-                       </button>
-                    </div>
-                  ) : (
-                    <span className="text-[10px] font-bold uppercase tracking-widest text-agri-accent/60">
-                      Feedback Received
-                    </span>
+              <div className={`max-w-[85%] flex items-start gap-3 ${m.role === 'user' ? 'flex-row-reverse' : ''}`}>
+                <div className={`w-8 h-8 rounded-xl shrink-0 flex items-center justify-center shadow-lg ${
+                  m.role === 'user' ? 'bg-gradient-to-br from-primary to-emerald-600 text-white' : 'bg-surface border-2 border-primary/20 text-primary'
+                }`}>
+                  {m.role === 'user' ? <Bot size={16} /> : <BrainCircuit size={16} />}
+                </div>
+                <div className={`p-4 rounded-2xl shadow-sm leading-relaxed text-sm ${
+                  m.role === 'user' 
+                    ? 'bg-primary text-white rounded-tr-none' 
+                    : 'bg-white text-on-surface rounded-tl-none border border-outline-variant shadow-md shadow-black/5'
+                }`}>
+                  {m.image && (
+                    <img src={m.image} alt="User Upload" className="w-full max-w-[240px] h-auto rounded-xl mb-3 border-[3px] border-white/20 shadow-lg object-cover" />
                   )}
-               </div>
-               <p className="text-sm leading-relaxed text-stone-100 mb-4">{response}</p>
-               
-               {feedback && (
-                 <motion.div 
-                   initial={{ opacity: 0, y: 5 }}
-                   animate={{ opacity: 1, y: 0 }}
-                   className="text-xs italic text-stone-300 border-t border-white/10 pt-4"
-                 >
-                   {feedback === 'helpful' 
-                     ? "Thank you! We're glad it helped." 
-                     : "Thanks for the feedback. We'll work to improve."}
-                 </motion.div>
-               )}
+                  <div className="whitespace-pre-wrap">{m.content}</div>
+                </div>
+              </div>
+            </motion.div>
+          ))}
+        </AnimatePresence>
+        {loading && (
+          <div className="flex justify-start">
+            <div className="bg-white p-4 rounded-2xl rounded-tl-none flex items-center gap-2 border border-outline-variant shadow-md">
+              <div className="w-2 h-2 bg-primary/60 rounded-full animate-bounce shadow-[0_0_8px_rgba(var(--color-primary),0.5)]" />
+              <div className="w-2 h-2 bg-primary/60 rounded-full animate-bounce [animation-delay:0.2s] shadow-[0_0_8px_rgba(var(--color-primary),0.5)]" />
+              <div className="w-2 h-2 bg-primary/60 rounded-full animate-bounce [animation-delay:0.4s] shadow-[0_0_8px_rgba(var(--color-primary),0.5)]" />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Suggestions */}
+      {messages.length < 3 && (
+        <div className="px-4 py-3 flex gap-2 overflow-x-auto no-scrollbar bg-surface-container-lowest border-t border-outline-variant/30">
+          <Suggestion text="Analyze Plant Image" icon={<Camera size={14} />} onClick={() => cameraInputRef.current?.click()} />
+          <Suggestion text="Local Soil Advice" icon={<Sprout size={14} />} onClick={() => setInput("Based on my location (Sector 4), what fertilizer is best for tomatoes right now?")} />
+          <Suggestion text="Summarize Graph" icon={<BarChart3 size={14} />} onClick={() => setInput("Analyze the recent harvest yield statistics graph")} />
+        </div>
+      )}
+
+      {/* Input */}
+      <div className="p-4 bg-white relative z-20 shadow-[0_-10px_20px_rgba(0,0,0,0.02)]">
+        <AnimatePresence>
+          {selectedImage && (
+            <motion.div 
+              initial={{ opacity: 0, y: 10, height: 0 }}
+              animate={{ opacity: 1, y: 0, height: 'auto' }}
+              exit={{ opacity: 0, y: 10, height: 0 }}
+              className="mb-3"
+            >
+              <div className="relative inline-block group">
+                <img src={selectedImage.url} alt="Preview" className="h-24 w-24 rounded-2xl border-2 border-primary object-cover shadow-lg" />
+                <button 
+                  onClick={() => setSelectedImage(null)}
+                  className="absolute -top-2 -right-2 bg-surface text-on-surface p-1.5 rounded-full shadow-xl border border-outline-variant hover:bg-error hover:text-white hover:border-error transition-all opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+                >
+                  <X size={14} strokeWidth={3} />
+                </button>
+              </div>
             </motion.div>
           )}
+        </AnimatePresence>
+        
+        <div className="flex items-center gap-2 bg-surface-container-low p-2.5 rounded-2xl border border-outline-variant focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 transition-all shadow-inner">
+          
+          {/* File Inputs (Hidden) */}
+          <input 
+            type="file" 
+            accept="image/*" 
+            ref={fileInputRef} 
+            onChange={handleFileChange} 
+            className="hidden" 
+          />
+          <input 
+            type="file" 
+            accept="image/*" 
+            capture="environment"
+            ref={cameraInputRef} 
+            onChange={handleFileChange} 
+            className="hidden" 
+          />
 
-          {/* Expert Collaborators */}
-          <section>
-             <div className="flex justify-between items-center mb-6">
-                <h3 className="text-2xl font-serif font-bold text-agri-green">Nearby Experts</h3>
-                <div className="flex items-center gap-2">
-                  <Users size={14} className="text-stone-400" />
-                  <span className="text-stone-400 text-[10px] font-bold uppercase tracking-widest">3 Online</span>
-                </div>
-             </div>
-             <div className="flex gap-4 overflow-x-auto no-scrollbar pb-2">
-                <ExpertCard 
-                  name="Jane Doe" 
-                  expertise="Hydroponics" 
-                  flag="🇺🇸" 
-                  onClick={() => setSelectedProfileId('farmer_jane')} 
-                />
-                <ExpertCard 
-                  name="Marco Silva" 
-                  expertise="Soil Health" 
-                  flag="🇧🇷" 
-                  onClick={() => setSelectedProfileId('farmer_marco')} 
-                />
-                <ExpertCard 
-                  name="Yuki Tanaka" 
-                  expertise="Drone Ops" 
-                  flag="🇯🇵" 
-                  onClick={() => setSelectedProfileId('farmer_yuki')} 
-                />
-             </div>
-          </section>
+          {/* Action Buttons */}
+          <button 
+            onClick={() => cameraInputRef.current?.click()}
+            className="p-2.5 text-on-surface-variant hover:text-primary hover:bg-primary/10 rounded-xl transition-colors"
+            title="Take Photo Diagnosis"
+          >
+            <Camera size={20} />
+          </button>
+          <button 
+            onClick={() => fileInputRef.current?.click()}
+            className="p-2.5 text-on-surface-variant hover:text-primary hover:bg-primary/10 rounded-xl transition-colors"
+            title="Upload Graph or Image"
+          >
+            <ImageIcon size={20} />
+          </button>
 
-          {/* Consultation History Section */}
-          {chatHistory.length > 0 && (
-            <motion.section
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="mt-10"
-            >
-               <div className="flex justify-between items-center mb-6">
-                  <h3 className="text-2xl font-serif font-bold text-agri-green">Consultation History</h3>
-                  <div className="flex items-center gap-2">
-                    <Sun size={14} className="text-agri-accent" />
-                    <span className="text-stone-400 text-[10px] font-bold uppercase tracking-widest">{chatHistory.length} Interactions</span>
-                  </div>
-               </div>
-               <div className="max-h-[500px] overflow-y-auto no-scrollbar space-y-4 pr-1">
-                  {chatHistory.map((item) => (
-                    <div key={item.id} className="bg-white rounded-[32px] p-6 border border-stone-100 shadow-sm hover:shadow-md transition-all group">
-                       <div className="flex justify-between items-start gap-4 mb-4">
-                          <div className="flex items-start gap-3 flex-1">
-                             <div className="w-8 h-8 rounded-xl bg-stone-50 flex items-center justify-center shrink-0">
-                                <Users size={14} className="text-stone-400" />
-                             </div>
-                             <p className="text-sm font-bold text-stone-800 leading-tight">"{item.query}"</p>
-                          </div>
-                          <span className="text-[9px] font-bold text-stone-300 uppercase tracking-widest bg-stone-50 px-2 py-1 rounded-lg">
-                            {item.timestamp?.toDate ? item.timestamp.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Now'}
-                          </span>
-                       </div>
-                       <div className="bg-stone-50/50 rounded-2xl p-4 border border-stone-100/50 relative overflow-hidden group-hover:bg-agri-green/[0.02] transition-colors">
-                          <div className="absolute top-0 left-0 w-1 h-full bg-agri-accent/30 rounded-full"></div>
-                          <p className="text-xs leading-relaxed text-stone-600">
-                            {item.response}
-                          </p>
-                       </div>
-                    </div>
-                  ))}
-               </div>
-            </motion.section>
-          )}
-
-          {/* Crop Rotation Planner */}
-          <section className="bg-white rounded-[48px] p-10 border border-stone-100 shadow-sm relative overflow-hidden">
-             <div className="absolute top-0 right-0 w-32 h-32 bg-agri-accent/5 rounded-full -mr-16 -mt-16"></div>
-             
-             <div className="flex items-center gap-4 mb-8">
-                <div className="w-12 h-12 rounded-2xl bg-agri-green/5 flex items-center justify-center">
-                   <RotateCcw size={20} className="text-agri-green" />
-                </div>
-                <div>
-                   <h3 className="text-2xl font-serif font-bold text-agri-green">Rotation Planner</h3>
-                   <p className="text-[10px] text-stone-400 font-bold uppercase tracking-widest">Optimized Field Management</p>
-                </div>
-             </div>
-
-             <div className="space-y-6">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                   <div className="space-y-2">
-                      <label className="text-[10px] font-bold text-stone-400 uppercase tracking-widest flex items-center gap-2">
-                        <Sprout size={12} /> Current Crops
-                      </label>
-                      <input 
-                        type="text" 
-                        placeholder="e.g. Corn, Soybeans, Rice" 
-                        className="w-full bg-stone-50 p-4 rounded-2xl border border-transparent focus:border-agri-green/20 outline-none text-sm font-medium text-stone-800 transition-all"
-                        value={currentCropsInput}
-                        onChange={(e) => setCurrentCropsInput(e.target.value)}
-                      />
-                   </div>
-                   <div className="space-y-2">
-                      <label className="text-[10px] font-bold text-stone-400 uppercase tracking-widest flex items-center gap-2">
-                        <Layers size={12} /> Soil Type
-                      </label>
-                      <select 
-                        className="w-full bg-stone-50 p-4 rounded-2xl border border-transparent focus:border-agri-green/20 outline-none text-sm font-bold text-stone-800 appearance-none cursor-pointer"
-                        value={soilType}
-                        onChange={(e) => setSoilType(e.target.value)}
-                      >
-                         <option value="Loamy">Loamy (Ideal)</option>
-                         <option value="Clay">Clay (Heavy)</option>
-                         <option value="Sandy">Sandy (Dry)</option>
-                         <option value="Silty">Silty (Fine)</option>
-                         <option value="Peaty">Peaty (Acidic)</option>
-                      </select>
-                   </div>
-                </div>
-
-                <button 
-                  onClick={handleGenerateRotationPlan}
-                  disabled={planLoading || !currentCropsInput}
-                  className="w-full bg-agri-green text-white py-5 rounded-[24px] font-bold text-sm uppercase tracking-widest shadow-xl shadow-agri-green/10 hover:scale-[1.01] active:scale-95 transition-all disabled:grayscale disabled:opacity-50 flex items-center justify-center gap-3"
-                >
-                   {planLoading ? (
-                     <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
-                   ) : (
-                     <>
-                       <Calendar size={18} />
-                       Generate Optimal Cycle
-                     </>
-                   )}
-                </button>
-
-                <div className="relative">
-                  {rotationPlan && (
-                    <motion.div 
-                      initial={{ opacity: 0, scale: 0.95 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      className="bg-stone-50 rounded-[32px] p-8 border border-stone-100 mt-6"
-                    >
-                       <div className="flex items-center gap-2 mb-6">
-                          <div className="w-8 h-8 rounded-xl bg-agri-accent flex items-center justify-center">
-                             <CheckCircle2 size={16} className="text-stone-800" />
-                          </div>
-                          <h4 className="text-lg font-serif italic text-stone-800">Scientifically Optimized Schedule</h4>
-                       </div>
-                       <div className="prose prose-sm prose-stone max-w-none text-stone-600 leading-relaxed">
-                          <div className="bg-white p-6 rounded-2xl border border-stone-100 shadow-sm font-sans whitespace-pre-wrap text-xs font-medium leading-relaxed">
-                            {rotationPlan}
-                          </div>
-                       </div>
-                    </motion.div>
-                  )}
-                </div>
-             </div>
-          </section>
-
-          {/* Pest Intelligence Section */}
-          <section>
-             <div className="flex justify-between items-center mb-6">
-                <h3 className="text-2xl font-serif font-bold text-agri-green">Pest Intelligence</h3>
-                <button className="text-stone-400 text-[10px] font-bold uppercase tracking-widest hover:text-agri-green">History</button>
-             </div>
-             <div className="bg-white rounded-[40px] p-4 shadow-sm border border-stone-100 h-80 relative group overflow-hidden">
-                <img 
-                  src="https://images.unsplash.com/photo-1586201375761-83865001e31c?auto=format&fit=crop&q=80&w=1000" 
-                  className="w-full h-full object-cover rounded-[32px] transition-transform duration-500 group-hover:scale-105"
-                  alt="Crop"
-                />
-                <div className="absolute bottom-10 left-10 right-10 flex flex-col gap-3">
-                   <div className="bg-stone-800/90 backdrop-blur-xl border border-white/20 p-4 rounded-2xl flex items-center justify-between">
-                      <div className="flex flex-col">
-                         <span className="text-white text-sm font-bold">Block B: Paddy Rice</span>
-                         <span className="text-stone-400 text-[9px] uppercase tracking-widest font-bold">Scanning for Aphids</span>
-                      </div>
-                      <span className="bg-agri-accent text-stone-900 px-3 py-1 rounded-full text-[9px] font-bold uppercase shadow-lg shadow-agri-accent/20">98% Clarity</span>
-                   </div>
-                </div>
-             </div>
-          </section>
-
-          {/* Operation Status */}
-          <section className="pb-10">
-             <div className="flex justify-between items-center mb-6">
-                <h3 className="text-2xl font-serif font-bold text-agri-green">Operation Status</h3>
-                <div className="flex gap-4">
-                   {Object.keys(reminders).length > 0 && (
-                     <button 
-                       onClick={handleClearAll}
-                       className="text-red-500 text-[10px] font-bold uppercase tracking-widest hover:underline"
-                     >
-                        Clear All
-                     </button>
-                   )}
-                   <button className="text-stone-400 text-[10px] font-bold uppercase tracking-widest">Manage Tasks</button>
-                </div>
-             </div>
-             <div className="grid grid-cols-1 gap-3">
-                {tasks.map(task => (
-                  <div key={task.id} className="relative">
-                    <StatusRow 
-                      title={task.title} 
-                      status={task.status} 
-                      color={task.color} 
-                      textDark={task.textDark}
-                      reminder={reminders[task.id]?.time}
-                      onSetReminder={() => setShowReminderPicker(task.id)}
-                      onDeleteReminder={() => handleDeleteReminder(reminders[task.id].id)}
-                    />
-                    {showReminderPicker === task.id && (
-                      <div className="absolute top-full left-0 right-0 mt-2 p-4 bg-white rounded-2xl shadow-xl z-20 border border-stone-100 flex gap-2 items-center">
-                        <input 
-                          type="datetime-local" 
-                          className="flex-1 bg-stone-50 p-2 rounded-lg text-xs font-bold outline-none"
-                          value={reminderTime}
-                          onChange={(e) => setReminderTime(e.target.value)}
-                        />
-                        <button 
-                          onClick={() => handleSetReminder(task.id)}
-                          className="bg-agri-green text-white text-[10px] font-bold uppercase px-3 py-2 rounded-lg"
-                        >
-                          Set
-                        </button>
-                        <button 
-                          onClick={() => setShowReminderPicker(null)}
-                          className="text-stone-400 text-[10px] font-bold uppercase p-2"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))}
-             </div>
-          </section>
-       </div>
+          <input 
+            type="text" 
+            placeholder={
+              mode === 'Agriculture' ? "Ask about soil, crops, or upload a leaf photo..." :
+              mode === 'Market' ? "Ask about prices, or upload a market graph..." :
+              mode === 'Research' ? "Search studies and recent agricultural papers..." :
+              "Ask anything or attach a photo..."
+            }
+            className="flex-1 bg-transparent px-2 md:px-4 py-2 text-[15px] font-medium outline-none text-on-surface placeholder:text-on-surface-variant"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && handleSend()}
+          />
+          <button 
+            onClick={handleSend}
+            disabled={(!input.trim() && !selectedImage) || loading}
+            className="bg-primary text-on-primary p-3 rounded-xl hover:bg-primary-container hover:text-on-primary-container transition-all shadow-md hover:shadow-lg disabled:opacity-50 disabled:shadow-none disabled:bg-surface-variant disabled:text-on-surface-variant shrink-0"
+          >
+            <Send size={18} />
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
 
-function ExpertCard({ name, expertise, flag, onClick }: { name: string, expertise: string, flag: string, onClick: () => void }) {
+function Suggestion({ text, icon, onClick }: { text: string; icon: React.ReactNode; onClick: () => void }) {
   return (
     <button 
       onClick={onClick}
-      className="bg-white min-w-[140px] p-5 rounded-[32px] border border-stone-100 shadow-sm hover:shadow-md transition-all text-left"
+      className="flex items-center gap-2 px-4 py-2.5 bg-surface border border-outline-variant rounded-xl text-xs font-bold text-on-surface hover:border-primary hover:text-primary hover:bg-primary/5 transition-all whitespace-nowrap shadow-sm hover:shadow-md"
     >
-       <div className="w-10 h-10 bg-stone-50 rounded-2xl flex items-center justify-center text-xs font-bold text-stone-400 mb-4">
-          {name.split(' ').map(n => n[0]).join('')}
-       </div>
-       <h5 className="text-sm font-bold text-stone-800 leading-tight mb-1">{name} {flag}</h5>
-       <p className="text-[9px] font-bold text-agri-green uppercase tracking-widest">{expertise}</p>
+      {icon} {text}
     </button>
   );
 }
 
-function StatusRow({ title, status, color, textDark, reminder, onSetReminder, onDeleteReminder }: { 
-  title: string, 
-  status: string, 
-  color: string, 
-  textDark?: boolean,
-  reminder?: string,
-  onSetReminder?: () => void,
-  onDeleteReminder?: () => void
-}) {
-  return (
-    <div className="flex items-center justify-between p-5 rounded-[24px] bg-white border border-stone-100 shadow-sm hover:shadow-md transition-all">
-       <div className="flex flex-col">
-         <span className="text-sm font-bold text-stone-800 font-display">{title}</span>
-         {reminder && (
-           <div className="flex items-center gap-2 mt-1">
-             <span className="text-[8px] font-bold text-agri-green uppercase tracking-widest flex items-center gap-1">
-               <Bell size={8} /> Reminder: {new Date(reminder).toLocaleString()}
-             </span>
-             <button onClick={onDeleteReminder} className="p-1 hover:text-red-500 text-stone-300 transition-colors">
-               <Trash2 size={10} />
-             </button>
-           </div>
-         )}
-       </div>
-       <div className="flex items-center gap-2">
-         {status === 'Not Started' && !reminder && (
-           <button 
-             onClick={onSetReminder}
-             className="p-2 bg-stone-50 rounded-lg hover:bg-stone-100 transition-colors"
-             title="Set Reminder"
-           >
-             <Bell size={12} className="text-stone-400" />
-           </button>
-         )}
-         <span className={`text-[9px] ${color} ${textDark ? 'text-stone-800' : 'text-stone-900'} px-3 py-1.5 rounded-full font-extrabold uppercase tracking-widest shadow-sm`}>
-           {status}
-         </span>
-       </div>
-    </div>
-  );
-}
-
-function Bot({ size }: { size: number }) {
-  return <img src="https://api.iconify.design/lucide:bot.svg?color=white" className={`w-${size} h-${size}`} alt="bot" />
-}
-
-function ActivityCard({ title, status, color, textDark }: { title: string, status: string, color: string, textDark?: boolean }) {
-  return (
-    <div className={`${color} min-w-[140px] h-32 rounded-[28px] p-4 flex flex-col justify-between shadow-md`}>
-      <span className={`text-[10px] font-bold px-2 py-1 bg-white/20 backdrop-blur-sm rounded-full w-fit ${textDark ? 'text-gray-900 border-gray-900/10' : 'text-white border-white/10'} border`}>
-        {status}
-      </span>
-      <h5 className={`text-sm font-bold ${textDark ? 'text-gray-900' : 'text-white'}`}>{title}</h5>
-    </div>
-  );
-}

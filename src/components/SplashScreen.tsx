@@ -1,10 +1,10 @@
 import React from 'react';
 
 export default function SplashScreen() {
-  const logoUrl = "https://lh3.googleusercontent.com/aida/ADBb0ujTY5B72PTgidVE-4hX8oxbuvzed718TdonfciiudhHr7kssU8fQtA-7xxMRZxi9SeRPq7007hSREpjHCi4usKzaUL5R3gvSIhI5i2zEEaKgMz1SaV1Sl8ITWJDdjwjEJNUtH0NnoIgNDajmn3ma2jVwdq6MH8y9hxYgvoBu9oVaeMQ5GQGG2p-NOM5Hrr69Yu89MDbl6LgcMFZ4JXpN695l1za098gBbXplIe-25o3MDRiY0ZdRDGvIgQZdXCNwXeo8BJQQBo";
+  const logoUrl = "/logo.png"; // User's uploaded logo
 
   return (
-    <div className="h-screen w-screen m-0 bg-gradient-to-br from-[#f4f8fb] to-[#e9f5f0] flex justify-center items-center font-sans overflow-hidden relative">
+    <div className="h-screen w-screen m-0 bg-white flex justify-center items-center font-sans overflow-hidden relative">
       <div className="text-center flex flex-col items-center relative z-10">
         
         {/* Orbit Effect */}
@@ -20,39 +20,14 @@ export default function SplashScreen() {
           />
         </div>
 
-        {/* Floating Leaves (using logo as asset) */}
-        <img 
-          src={logoUrl} 
-          className="absolute leaf w-[25px] opacity-70 top-[10%] left-[20%] animate-[floatLeaf_6s_infinite_ease-in-out]" 
-          style={{ animationDelay: '0s' }}
-          alt=""
-        />
-        <img 
-          src={logoUrl} 
-          className="absolute leaf w-[20px] opacity-70 top-[70%] left-[75%] animate-[floatLeaf_6s_infinite_ease-in-out]" 
-          style={{ animationDelay: '2s' }}
-          alt=""
-        />
-        <img 
-          src={logoUrl} 
-          className="absolute leaf w-[18px] opacity-70 top-[30%] left-[80%] animate-[floatLeaf_6s_infinite_ease-in-out]" 
-          style={{ animationDelay: '1s' }}
-          alt=""
-        />
-
-        {/* TITLE */}
-        <div className="mt-5 text-[32px] font-bold bg-gradient-to-r from-[#28a745] to-[#007bff] bg-clip-text text-transparent opacity-0 animate-[fadeIn_1.5s_ease_forwards_0.5s]">
-          AGRIVERSE
-        </div>
-        
         {/* TAGLINE */}
-        <div className="text-sm color-[#666] mt-2 opacity-0 animate-[fadeIn_1.5s_ease_forwards_0.8s]">
-          Smart Agriculture. Sustainable Future.
+        <div className="text-xs color-[#666] mt-2 font-medium tracking-wide opacity-0 animate-[fadeIn_1.5s_ease_forwards_0.8s]">
+          Precision in the Field, Unity in the Network
         </div>
 
         {/* LOADING BAR */}
-        <div className="w-[200px] height-[6px] bg-[#ddd] rounded-full mx-auto mt-6 mb-2 overflow-hidden">
-          <div className="h-[6px] w-0 bg-gradient-to-r from-[#28a745] to-[#00c6ff] animate-[load_3s_ease_forwards]"></div>
+        <div className="w-[200px] h-[6px] bg-[#ddd] rounded-full mx-auto mt-6 mb-2 overflow-hidden">
+          <div className="h-full w-0 bg-gradient-to-r from-primary to-primary-fixed animate-[load_2.5s_ease-in-out_forwards]"></div>
         </div>
 
         <div className="text-[12px] text-[#888] tracking-[2px] font-bold">LOADING...</div>
